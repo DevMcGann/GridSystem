@@ -1,13 +1,9 @@
-Library/
-Temp/
-Obj/
-Build/
-Builds/
-Logs/
+[Ll]ibrary/
+[Tt]emp/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
 UserSettings/
-
-MemoryCaptures/
-Recordings/
 
 *.csproj
 *.unityproj
@@ -19,13 +15,5 @@ Recordings/
 *.pidb
 *.booproj
 *.svd
-*.pdb
-*.mdb
-*.opendb
-*.VC.db
-
-.vscode/
-.idea/
 
 .DS_Store
-Thumbs.db

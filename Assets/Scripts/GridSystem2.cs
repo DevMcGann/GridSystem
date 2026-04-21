@@ -23,24 +23,56 @@ public class GridSystem2 : MonoBehaviour
     private int currentSize = 1;
 
     private GameObject ghostObject;
-
     private HashSet<Vector2Int> occupiedCells = new HashSet<Vector2Int>();
 
     private bool ignoreNextClick = false;
+    private bool canClick = false;
 
     void Start()
     {
-        // Inicialización SIN usar Select (evita bugs de UI/input)
+        // 🚫 Nada seleccionado al iniciar
+        BuildManager.CurrentMode = BuildMode.None;
+
         currentPrefab = prefab1x1;
         currentSize = 1;
 
         CreateGhostObject();
-        UpdateButtonSelection(button1x1);
+
+        // Ocultar ghost
+        if (ghostObject != null)
+            ghostObject.SetActive(false);
+
+        // Quitar selección visual
+        ClearButtonSelection();
     }
 
     void Update()
     {
+        // 🔥 SOLO FUNCIONA EN MODO BLOCK
+        if (BuildManager.CurrentMode != BuildMode.Block)
+        {
+            if (ghostObject != null)
+                ghostObject.SetActive(false);
+            return;
+        }
+        else
+        {
+            if (ghostObject != null)
+                ghostObject.SetActive(true);
+        }
+
         UpdateGhostPosition();
+
+        if (Mouse.current == null)
+            return;
+
+        if (!canClick)
+        {
+            if (!Mouse.current.leftButton.isPressed)
+                canClick = true;
+
+            return;
+        }
 
         if (Mouse.current.leftButton.wasPressedThisFrame)
         {
@@ -56,13 +88,23 @@ public class GridSystem2 : MonoBehaviour
             PlaceObject();
         }
     }
+    
+    
+    void ClearButtonSelection()
+    {
+        if (button1x1 != null) button1x1.image.color = Color.white;
+        if (button2x2 != null) button2x2.image.color = Color.white;
+        if (button3x3 != null) button3x3.image.color = Color.white;
+    }
 
     // =========================
-    // SELECTORES (UI)
+    // SELECTORES
     // =========================
 
     public void Select1x1()
     {
+        BuildManager.CurrentMode = BuildMode.Block;
+
         currentPrefab = prefab1x1;
         currentSize = 1;
         UpdateGhost();
@@ -72,6 +114,8 @@ public class GridSystem2 : MonoBehaviour
 
     public void Select2x2()
     {
+        BuildManager.CurrentMode = BuildMode.Block;
+
         currentPrefab = prefab2x2;
         currentSize = 2;
         UpdateGhost();
@@ -81,6 +125,8 @@ public class GridSystem2 : MonoBehaviour
 
     public void Select3x3()
     {
+        BuildManager.CurrentMode = BuildMode.Block;
+
         currentPrefab = prefab3x3;
         currentSize = 3;
         UpdateGhost();
@@ -90,12 +136,12 @@ public class GridSystem2 : MonoBehaviour
 
     void UpdateButtonSelection(Button selected)
     {
-        Color normalColor = Color.white;
+        Color normal = Color.white;
         Color selectedColor = Color.green;
 
-        button1x1.image.color = normalColor;
-        button2x2.image.color = normalColor;
-        button3x3.image.color = normalColor;
+        button1x1.image.color = normal;
+        button2x2.image.color = normal;
+        button3x3.image.color = normal;
 
         if (selected != null)
             selected.image.color = selectedColor;
@@ -126,23 +172,11 @@ public class GridSystem2 : MonoBehaviour
 
         Renderer[] renderers = ghostObject.GetComponentsInChildren<Renderer>();
 
-        foreach (Renderer renderer in renderers)
+        foreach (Renderer r in renderers)
         {
-            Material mat = renderer.material;
-            Color color = mat.color;
-            color.a = 0.5f;
-            mat.color = color;
-
-            mat.SetFloat("_Mode", 2);
-            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            mat.SetInt("_ZWrite", 0);
-
-            mat.DisableKeyword("_ALPHATEST_ON");
-            mat.EnableKeyword("_ALPHABLEND_ON");
-            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-
-            mat.renderQueue = 3000;
+            Color c = r.material.color;
+            c.a = 0.5f;
+            r.material.color = c;
         }
     }
 
@@ -150,16 +184,14 @@ public class GridSystem2 : MonoBehaviour
     {
         if (ghostObject == null) return;
 
-        Renderer[] renderers = ghostObject.GetComponentsInChildren<Renderer>();
-
-        foreach (Renderer renderer in renderers)
+        foreach (var r in ghostObject.GetComponentsInChildren<Renderer>())
         {
-            renderer.material.color = color;
+            r.material.color = color;
         }
     }
 
     // =========================
-    // GRID LOGIC
+    // GRID
     // =========================
 
     Vector2Int WorldToGrid(Vector3 pos)
@@ -172,11 +204,7 @@ public class GridSystem2 : MonoBehaviour
 
     Vector3 GridToWorld(Vector2Int gridPos)
     {
-        return new Vector3(
-            gridPos.x * gridSize,
-            0f,
-            gridPos.y * gridSize
-        );
+        return new Vector3(gridPos.x * gridSize, 0, gridPos.y * gridSize);
     }
 
     bool CanPlace(Vector2Int origin, int size)
@@ -185,13 +213,10 @@ public class GridSystem2 : MonoBehaviour
         {
             for (int z = 0; z < size; z++)
             {
-                Vector2Int cell = new Vector2Int(origin.x + x, origin.y + z);
-
-                if (occupiedCells.Contains(cell))
+                if (occupiedCells.Contains(new Vector2Int(origin.x + x, origin.y + z)))
                     return false;
             }
         }
-
         return true;
     }
 
@@ -206,42 +231,29 @@ public class GridSystem2 : MonoBehaviour
         }
     }
 
-    // =========================
-    // UPDATE GHOST POSITION
-    // =========================
-
     void UpdateGhostPosition()
     {
-        if (ghostObject == null)
-            return;
+        if (ghostObject == null) return;
 
         Vector2 mousePos = Mouse.current.position.ReadValue();
         Ray ray = Camera.main.ScreenPointToRay(mousePos);
 
         if (Physics.Raycast(ray, out RaycastHit hit))
         {
-            Vector3 point = hit.point;
+            Vector2Int gridPos = WorldToGrid(hit.point);
+            Vector3 pos = GridToWorld(gridPos);
 
-            Vector2Int gridPos = WorldToGrid(point);
-            Vector3 snappedPosition = GridToWorld(gridPos);
-
-            ghostObject.transform.position = snappedPosition;
+            ghostObject.transform.position = pos;
 
             if (CanPlace(gridPos, currentSize))
-                SetGhostColor(new Color(1f, 1f, 1f, 0.5f));
+                SetGhostColor(new Color(1, 1, 1, 0.5f));
             else
                 SetGhostColor(Color.red);
         }
     }
 
-    // =========================
-    // PLACE OBJECT
-    // =========================
-
     void PlaceObject()
     {
-        if (ghostObject == null) return;
-
         Vector3 pos = ghostObject.transform.position;
         Vector2Int gridPos = WorldToGrid(pos);
 
